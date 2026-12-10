@@ -4,12 +4,10 @@ import rospy
 from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
 from tf.transformations import euler_from_quaternion
-from sensor_msgs.msg import LaserScan
+from sensor_msgs.msg import LaserScan, Image
 import math
 
-
-
-
+import cv2
 
 
 
@@ -31,6 +29,7 @@ class Robot:
         self.cmd_vel_pub = rospy.Publisher('cmd_vel', Twist, queue_size=1)
         self.odom_sub = rospy.Subscriber('odom', Odometry, self.pose_callback)
         self.scan_sub = rospy.Subscriber('laser/scan', LaserScan, self.scan_callback)
+        self.image_sub = rospy.Subscriber('robot/camera/image_raw', Image, self.image_callback)
 
         self.twist = Twist()
         self.rate = rospy.Rate(10)
@@ -50,6 +49,12 @@ class Robot:
         self.scan_data=msg
         if self.scan_data is None:
             self.scan_data = LaserScan
+
+
+    def image_callback(self, msg):
+        self.image_data=msg
+        if self.image_data is None:
+            self.scan_data = Image
 
 
 
@@ -89,7 +94,6 @@ class Robot:
             d=(error-self.last_error)*self.kd
             self.last_error=error
             u=p+self.i+d
-            print(self.i)
             return u
 
     def forward(self, distance, kp, ki, kd, accuracy=0.001, i_border=float('inf')): # pid регулятор на проезд вперёд
@@ -195,6 +199,8 @@ if __name__ == "__main__":
     bot = Robot()
     rospy.wait_for_message('/odom', Odometry, timeout=10)
     # bot.forward(1, 4, 0.001, 1, i_border=0.015)
-    bot.turn_by(bot.pi, 4, 0.001, 1)
-
+    # bot.turn_by(bot.pi, 4, 0.001, 1)
+    bot.forward(4, 4, 0.001, 1, i_border=0.01)
+    bot.turn_by(-bot.pi/2, 4, 0.001, 1) # не поворачивает по часовой стрелке, из-за ограничения скорости
+    cv2.imwrite("result.png", bot.image_data.data)
 
