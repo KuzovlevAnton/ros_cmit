@@ -5,10 +5,10 @@ from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
 from tf.transformations import euler_from_quaternion
 from sensor_msgs.msg import LaserScan, Image
+from std_msgs.msg import Float64
 import math
 
-import cv2
-
+import cv2, numpy
 
 
 
@@ -23,10 +23,11 @@ class Robot:
         self.max_velocity=3
         self.max_acceleration=2
         self.max_angular_velocity=self.pi*10
-        self.max_angular_acceleration=self.pi
+        self.max_angular_acceleration=self.pi*5
 
         rospy.init_node('robot') # инициализация
         self.cmd_vel_pub = rospy.Publisher('cmd_vel', Twist, queue_size=1)
+        self.camera_motor_pub = rospy.Publisher('/car/joint_position_controller/command', Float64, queue_size=1)
         self.odom_sub = rospy.Subscriber('odom', Odometry, self.pose_callback)
         self.scan_sub = rospy.Subscriber('laser/scan', LaserScan, self.scan_callback)
         self.image_sub = rospy.Subscriber('robot/camera/image_raw', Image, self.image_callback)
@@ -42,7 +43,7 @@ class Robot:
         orientation_list = [orientation_q.x, orientation_q.y, orientation_q.z, orientation_q.w]
         roll, pitch, yaw = euler_from_quaternion(orientation_list)
         self.theta=yaw
-        print(self.x,self.y)
+        print(self.x,self.y,self.theta)
 
 
     def scan_callback(self, msg):
@@ -122,7 +123,7 @@ class Robot:
         return (theta2-theta1+self.pi)%(2*self.pi)-self.pi
 
 
-    def turn_by(self, theta_turn, kp, ki, kd, accuracy=0.001, i_border=float('inf')): # pid регулятор на поворот
+    def turn_by(self, theta_turn, kp, ki, kd, accuracy=0.003, i_border=float('inf')): # pid регулятор на поворот
         start_theta=self.theta
 
         def max_accelerated_angular_velocity(angular_distance):
@@ -133,6 +134,7 @@ class Robot:
         while abs(self.get_angular_dist(self.theta, start_theta+theta_turn))>accuracy and not rospy.is_shutdown(): # условие завершения: работает пока нужное угловое расстояние не пройдено и программа не завершена
             max_angular_vel_current=min(self.max_angular_velocity, max_accelerated_angular_velocity(abs(self.get_angular_dist(self.theta, start_theta)))+accuracy,
                                 max_accelerated_angular_velocity(abs(self.get_angular_dist(self.theta, start_theta+theta_turn)))+accuracy)
+            # max_angular_vel_current=self.max_angular_velocity
             twist = Twist()
             error = self.get_angular_dist(self.theta, start_theta+theta_turn) # ошибка - оставшееся угловое расстояние
             u = pid.calculate(error)
@@ -191,8 +193,20 @@ class Robot:
                     x,y=math.cos(self.scan_data.angle_min+i*self.scan_data.angle_increment)*d, math.sin(self.scan_data.angle_min+i*self.scan_data.angle_increment)*d
                     scan_list.append((x,y))
         return scan_list
-
-
+    
+    def turn_camera(self, angle):
+        target_angle = Float64()
+        target_angle.data = angle
+        self.camera_motor_pub.publish(target_angle)
+        self.rate.sleep()
+    
+    def image_save(self, save=True):
+        numpy_byte_array = numpy.frombuffer(bot.image_data.data, dtype=numpy.uint8)
+        image_shape = (bot.image_data.height, bot.image_data.width, 3)
+        image_array = numpy_byte_array.reshape(image_shape)
+        if save:
+            cv2.imwrite("/home/rosuser/catkin_ws/src/robot_class/result.png", cv2.cvtColor(image_array, cv2.COLOR_RGB2BGR))
+        return image_array
 
 
 if __name__ == "__main__":
@@ -201,6 +215,8 @@ if __name__ == "__main__":
     # bot.forward(1, 4, 0.001, 1, i_border=0.015)
     # bot.turn_by(bot.pi, 4, 0.001, 1)
     bot.forward(4, 4, 0.001, 1, i_border=0.01)
-    bot.turn_by(-bot.pi/2, 4, 0.001, 1) # не поворачивает по часовой стрелке, из-за ограничения скорости
-    cv2.imwrite("result.png", bot.image_data.data)
+    bot.turn_by(-bot.pi/2, 6, 0.001, 0, i_border=0.01)
+    bot.turn_camera(bot.pi/180*25) # не поднимает камеру, хотя публикация идёт, но не сначала(
+    bot.image_save()
+
 
